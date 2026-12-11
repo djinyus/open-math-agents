@@ -3,7 +3,9 @@ SPDX-License-Identifier: Apache-2.0
 Formal statement by @trnorga (upstream commit aae9e7b04a6f80dcea4cf26e302ca71f9c6cc4c1).
 Proof from @bufoproover (PR #187814, commit 3f676d9bd0140b5dc320eb0c124f4ed9ae37c9cf).
 Source: https://github.com/bufoproover/open-math-agents/blob/3f676d9bd0140b5dc320eb0c124f4ed9ae37c9cf/proofs/oeis-a236024.lean
-Changes: identified both record predicates and normalized line endings.
+Adapted from @deetilya's merged proof in lefttosolve2/open-math-agents.
+Changes by @djinyus: use one dominating square for both implications and compare 10
+only with its neighboring prime squares. Simplify the divisor bounds.
 -/
 
 import OMAStatements.S_oeis_a236024
@@ -45,18 +47,7 @@ lemma tau_bound {n : ℕ} (hn : IsComposite n)
   have hqN : q < p*q := by nlinarith
   rw [sigma_zero_apply]
   have hsub : ({1, p, q, p*q} : Finset ℕ) ⊆ (p*q).divisors := by
-    intro d hd
-    simp only [Finset.mem_insert, Finset.mem_singleton] at hd
-    rcases hd with rfl | rfl | rfl | rfl
-    all_goals apply Nat.mem_divisors.mpr; constructor
-    · exact one_dvd _
-    · omega
-    · exact dvd_mul_right _ _
-    · omega
-    · exact dvd_mul_left _ _
-    · omega
-    · exact dvd_rfl
-    · omega
+    simp [Finset.insert_subset_iff, Nat.mem_divisors, show p*q ≠ 0 by omega]
   have hc := Finset.card_le_card hsub
   simpa [show 1 ≠ p by omega, show 1 ≠ q by omega, show 1 ≠ p*q by omega, hpq,
     hpN.ne, hqN.ne, Finset.card_insert_of_notMem] using hc
@@ -73,13 +64,8 @@ lemma sig_bound {n : ℕ} (hn : 0 < n) : 2 * sigma 1 n ≤ sigma 0 n * (n+1) := 
       have hdvd := (Nat.mem_divisors.mp hd).1
       have he : d * (n / d) = n := Nat.mul_div_cancel' hdvd
       have hdpos : 0 < d := Nat.pos_of_dvd_of_pos hdvd hn
-      have hqpos : 0 < n/d := by
-        by_contra! hz
-        rw [Nat.eq_zero_of_le_zero hz, mul_zero] at he
-        omega
-      have hh := mul_nonneg (show 0 ≤ (d : ℤ)-1 by omega) (show 0 ≤ ((n/d : ℕ) : ℤ)-1 by omega)
-      have he' : (d : ℤ) * ((n/d : ℕ) : ℤ) = n := by exact_mod_cast he
-      exact_mod_cast (show (d : ℤ) + ((n/d : ℕ) : ℤ) ≤ (n : ℤ)+1 by nlinarith)
+      have hqpos : 0 < n/d := Nat.div_pos (Nat.le_of_dvd hn hdvd) hdpos
+      nlinarith
     _ = _ := by simp [sigma_zero_apply]
 
 lemma ltwo : 0 < log 2 := log_pos (by norm_num)
@@ -202,12 +188,6 @@ lemma big {n : ℕ} (hn : 1024 ≤ n) :
     _ < (n+1)*(n+1)^3 := Nat.mul_lt_mul_of_pos_right (by omega) (by positivity)
     _ = (n+1)^4 := by ring
 
-lemma big_sq {p m : ℕ} (h : p^2 ≤ m) (hm : 16 ≤ m) : 16*(p^2+1)^3 < (m+1)^4 := by
-  calc
-    16*(p^2+1)^3 ≤ 16*(m+1)^3 := Nat.mul_le_mul_left _ (Nat.pow_le_pow_left (by omega) 3)
-    _ < (m+1)*(m+1)^3 := Nat.mul_lt_mul_of_pos_right (by omega) (by positivity)
-    _ = (m+1)^4 := by ring
-
 def bin (n : ℕ) := (n ^ 128).log2
 
 lemma bin_bounds {n : ℕ} (hn : 0 < n) :
@@ -289,65 +269,45 @@ lemma finite_left (n : ℕ) (h : n < 75) (hc : 1 < n) (hn : ¬ n.Prime)
     (he : n ≠ 4 ∧ n ≠ 9 ∧ n ≠ 10 ∧ n ≠ 25 ∧ n ≠ 49) : cert ((smallPrime n)^2) n := by
   interval_cases n <;> first | (exfalso; revert hc hn he; decide) | decide
 
-set_option maxRecDepth 10000 in
-set_option maxHeartbeats 4000000 in
-lemma finite_right (m n : ℕ) (hm : m < 26) (hc : 1 < m) (hp : ¬ m.Prime) (hn : n < m)
-    (he : n = 4 ∨ n = 9 ∨ n = 10) : cert n m := by
-  rcases he with rfl | rfl | rfl <;> interval_cases m <;> first | (exfalso; revert hc hp hn; decide) | decide
 
-lemma record_of {n : ℕ} (hn : IsComposite n)
-    (h : ∀ m, IsComposite m → n < m → gammaDeviation n < gammaDeviation m) : IsRecord n := by
-  refine ⟨hn, ?_⟩
-  intro m hm hprec
-  rw [gamma_eq, gamma_eq] at hprec
-  by_contra! hmn
-  rcases hmn.eq_or_lt with rfl | hnm
-  · exact (lt_irrefl _ hprec)
-  · exact (not_lt_of_ge (h m hm hnm).le) hprec
-
-lemma square_lt {p m : ℕ} (hp : p.Prime) (hm : IsComposite m) (hlt : p^2 < m) :
-    gammaDeviation (p^2) < gammaDeviation m := by
-  by_cases hs : ∃ q : ℕ, q.Prime ∧ m = q^2
-  · obtain ⟨q, hq, rfl⟩ := hs
-    apply mono_sq hp hq
-    by_contra! h
-    exact (not_lt_of_ge (Nat.pow_le_pow_left h 2)) hlt
-  by_cases h : 16 ≤ m
-  · exact compare_pw hp hm hs (big_sq hlt.le h)
-  have hp3 : p ≤ 3 := by
-    by_contra! hp4
-    have := Nat.pow_le_pow_left (show 4 ≤ p by omega) 2
-    omega
-  have hp2 := hp.two_le
-  have he : p^2 = 4 ∨ p^2 = 9 ∨ p^2 = 10 := by interval_cases p <;> decide
-  exact cert_sound (by have := (comp_sq hp).1; omega) (by have := hm.1; omega)
-    (finite_right m (p^2) (by omega) (by exact hm.1) hm.2 hlt he)
-
-lemma record_ten : IsRecord 10 := by
-  apply record_of (show IsComposite 10 from ⟨by decide, by decide⟩)
-  intro m hm hlt
-  by_cases h : 25 < m
-  · exact (cert_sound (by decide) (by decide) (finite_right 25 10 (by decide) (by decide) (by decide) (by decide) (Or.inr (Or.inr rfl)))).trans
-      (square_lt (show Nat.Prime 5 by decide) hm h)
-  exact cert_sound (by decide) (by omega) (finite_right m 10 (by omega) (by exact hm.1) hm.2 hlt (Or.inr (Or.inr rfl)))
-
-lemma not_record_other {n : ℕ} (hn : IsComposite n) (ht : n ≠ 10)
-    (hs : ¬ ∃ q : ℕ, q.Prime ∧ n = q^2) : ¬ IsRecord n := by
-  intro hrec
+/-- Every composite outside the proposed record set is beaten by a larger prime square. -/
+lemma dominate {n : ℕ} (hn : IsComposite n) (ht : n ≠ 10)
+    (hs : ¬ ∃ p : ℕ, p.Prime ∧ n = p^2) :
+    ∃ p : ℕ, p.Prime ∧ n < p^2 ∧ gammaDeviation (p^2) < gammaDeviation n := by
   by_cases h : n < 75
   · have he : n ≠ 4 ∧ n ≠ 9 ∧ n ≠ 10 ∧ n ≠ 25 ∧ n ≠ 49 :=
       ⟨fun e => hs ⟨2, by decide, e⟩, fun e => hs ⟨3, by decide, e⟩, ht,
         fun e => hs ⟨5, by decide, e⟩, fun e => hs ⟨7, by decide, e⟩⟩
     obtain ⟨hp, hl⟩ := small_spec h
-    have hgam := cert_sound (by omega : 0 < (smallPrime n)^2) (by have := hn.1; omega)
-      (finite_left n h hn.1 hn.2 he)
-    exact (not_lt_of_ge hl.le) (hrec.2 _ (comp_sq hp) (by simpa only [gamma_eq] using hgam))
-  have H : ∃ p : ℕ, p.Prime ∧ n < p^2 ∧ 16*(p^2+1)^3 < (n+1)^4 := by
-    by_cases hN : n < 1024
-    · exact mid (by omega) hN
-    · exact big (by omega)
-  obtain ⟨p, hp, hl, hpow⟩ := H
-  exact (not_lt_of_ge hl.le) (hrec.2 _ (comp_sq hp) (by simpa only [gamma_eq] using compare_pw hp hn hs hpow))
+    exact ⟨_, hp, hl, cert_sound (by omega) (by have := hn.1; omega)
+      (finite_left n h hn.1 hn.2 he)⟩
+  obtain ⟨p, hp, hl, hpow⟩ := if hN : n < 1024 then mid (by omega) hN else big (n := n) (by omega)
+  exact ⟨p, hp, hl, compare_pw hp hn hs hpow⟩
+
+-- Only the neighbors of 10 need explicit certificates.
+set_option maxRecDepth 10000 in
+set_option maxHeartbeats 1000000 in
+lemma ordered {n m : ℕ} (hlt : n < m)
+    (hn : n = 10 ∨ ∃ p : ℕ, p.Prime ∧ n = p^2)
+    (hm : m = 10 ∨ ∃ q : ℕ, q.Prime ∧ m = q^2) :
+    gammaDeviation n < gammaDeviation m := by
+  rcases hn with rfl | ⟨p, hp, rfl⟩ <;> rcases hm with rfl | ⟨q, hq, rfl⟩
+  · omega
+  · have h : 5 ≤ q := by
+      by_contra! h
+      have : q = 4 := by nlinarith
+      subst q
+      exact (by decide : ¬ Nat.Prime 4) hq
+    have hc : gammaDeviation 10 < gammaDeviation (5^2) := cert_sound (by decide) (by decide) (by decide)
+    rcases h.eq_or_lt with rfl | h
+    · exact hc
+    · exact hc.trans (mono_sq (by decide) hq h)
+  · have h : p ≤ 3 := by nlinarith
+    have hc : gammaDeviation (3^2) < gammaDeviation 10 := cert_sound (by decide) (by decide) (by decide)
+    rcases h.eq_or_lt with rfl | h
+    · exact hc
+    · exact (mono_sq hp (by decide) h).trans hc
+  · exact mono_sq hp hq (by nlinarith)
 
 end GammaProof
 
@@ -357,11 +317,19 @@ theorem OMA.solution : type_of% @OMA.S_oeis_a236024.main := by
   intro n
   constructor
   · intro hr
-    by_cases ht : n = 10
-    · exact Or.inl ht
-    by_cases hs : ∃ p : ℕ, p.Prime ∧ n = p^2
-    · exact Or.inr hs
-    exact (not_record_other hr.1 ht hs hr).elim
-  · rintro (rfl | ⟨p, hp, rfl⟩)
-    · exact record_ten
-    · exact record_of (comp_sq hp) (fun _ hm hlt => square_lt hp hm hlt)
+    by_contra h
+    obtain ⟨p, hp, hlt, hg⟩ := dominate hr.1 (fun e => h (.inl e)) (fun e => h (.inr e))
+    exact (not_lt_of_ge hlt.le) (hr.2 _ (comp_sq hp) (by simpa only [gamma_eq] using hg))
+  · intro hn
+    refine ⟨?_, fun m hm h => ?_⟩
+    · rcases hn with rfl | ⟨p, hp, rfl⟩
+      · exact ⟨by decide, by decide⟩
+      · exact comp_sq hp
+    rw [gamma_eq, gamma_eq] at h
+    by_contra! hle
+    rcases hle.eq_or_lt with rfl | hlt
+    · exact lt_irrefl _ h
+    by_cases hgood : m = 10 ∨ ∃ p : ℕ, p.Prime ∧ m = p^2
+    · exact (ordered hlt hn hgood).not_ge h.le
+    obtain ⟨p, hp, hmp, hg⟩ := dominate hm (fun e => hgood (.inl e)) (fun e => hgood (.inr e))
+    exact (ordered (hlt.trans hmp) hn (.inr ⟨p, hp, rfl⟩)).not_ge (hg.trans h).le
