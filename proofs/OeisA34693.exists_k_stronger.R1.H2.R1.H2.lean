@@ -1,21 +1,10 @@
 import OMAReductions.R_OeisA34693_exists_k_stronger_R1_H2_R1
-import Mathlib
-
--- Step OeisA34693.exists_k_stronger.R1.H2.R1.H2: hypothesis H2 of reduction OeisA34693.exists_k_stronger.R1.H2.R1
--- Credit: @timlantin
--- AI-assisted (Claude Code). Reduction OeisA34693.exists_k_stronger.R1.H2.R1 by @Alewawa. The certificate
--- `Nat.gcd N G = 1` with `G = lcm(1, …, 6093)` is reused from our proof of step oeis-a103960.R1.H1; the
--- chunked `decide +kernel` Bool checks follow the style of the merged oeis-a060324.R1.H1 proof (credit @ehsanmok).
--- H2 := ∀ m : ℕ, Odd m → 100000 < m → m ≤ 200000 →
---   ∃ j : ℕ, j ^ 4 < (2 * m) ^ 3 ∧ (2 * m * (j + 1) + 1).Prime
 
 /-!
-For each odd `m` in `(100000, 200000]` a Bool checker searches `j = 0, 1, …` (fuel 80) for a `j` with
-`j ^ 4 < (2 * m) ^ 3`, `1 < N < 6093 ^ 2` and `Nat.gcd N G = 1`, where `N = 2 * m * (j + 1) + 1` and
-`G = lcm(1, …, 6093)`. No witness table is stored. Since every `d ≤ 6093` divides `G` (checked), the
-least prime factor of such an `N` exceeds `6093 > √N`, so `N` is prime. The largest `j` needed is 71
-(at `m = 170167`) and the largest `N` is 27805969 < 6093 ^ 2. The range is checked in chunks by
-`decide +kernel`.
+Shorter proof by @djinyus based on @timlantin's checked search and gcd
+certificate on main. The block idea is due to @ehsanmok. We use ten chunks
+of 20 by 250 entries to bound peak kernel memory. Division recovers the
+chunk, row and column from the index of the given odd modulus.
 -/
 
 namespace OMA.A34693H2
@@ -89,79 +78,34 @@ theorem findJ_spec (m : ℕ) : ∀ f j, findJ m j f = true → P m := by
     · exact ok_spec h
     · exact ih (j + 1) h
 
-/-- `m, m+2, …, m+2(n-1)` all pass. -/
-def chk : ℕ → ℕ → Bool
-  | _, 0 => true
-  | m, n + 1 => findJ m 0 80 && chk (m + 2) n
+def every (p : ℕ → Bool) : ℕ → Bool
+  | 0 => true
+  | n + 1 => p n && every p n
 
-theorem chk_spec : ∀ n m, chk m n = true → ∀ k, k < n → P (m + 2 * k) := by
-  intro n
+lemma holds {p : ℕ → Bool} {n i : ℕ} (h : every p n = true) (hi : i < n) :
+    p i = true := by
   induction n with
-  | zero => intro m _ k hk; omega
+  | zero => omega
   | succ n ih =>
-    intro m h k hk
-    simp only [chk, Bool.and_eq_true] at h
-    cases k with
-    | zero => exact findJ_spec m 80 0 h.1
-    | succ k =>
-      have := ih (m + 2) h.2 k (by omega)
-      rwa [show m + 2 * (k + 1) = m + 2 + 2 * k by ring]
-
-theorem join {m a b : ℕ} (ha : ∀ k, k < a → P (m + 2 * k))
-    (hb : ∀ k, k < b → P (m + 2 * a + 2 * k)) : ∀ k, k < a + b → P (m + 2 * k) := by
-  intro k hk
-  by_cases h : k < a
-  · exact ha k h
-  · have := hb (k - a) (by omega)
-    rwa [show m + 2 * a + 2 * (k - a) = m + 2 * k by omega] at this
+    rw [every, Bool.and_eq_true] at h
+    rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ hi) with rfl | lt
+    · exact h.1
+    · exact ih h.2 lt
 
 set_option maxRecDepth 100000 in
-theorem ok0 : chk 100001 5000 = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem ok1 : chk 110001 5000 = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem ok2 : chk 120001 5000 = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem ok3 : chk 130001 5000 = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem ok4 : chk 140001 5000 = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem ok5 : chk 150001 5000 = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem ok6 : chk 160001 5000 = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem ok7 : chk 170001 5000 = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem ok8 : chk 180001 5000 = true := by decide +kernel
-
-set_option maxRecDepth 100000 in
-theorem ok9 : chk 190001 5000 = true := by decide +kernel
-
-theorem allP : ∀ k, k < 50000 → P (100001 + 2 * k) := by
-  have r0 := chk_spec _ _ ok0
-  have r1 := join r0 (by simpa using chk_spec _ _ ok1)
-  have r2 := join r1 (by simpa using chk_spec _ _ ok2)
-  have r3 := join r2 (by simpa using chk_spec _ _ ok3)
-  have r4 := join r3 (by simpa using chk_spec _ _ ok4)
-  have r5 := join r4 (by simpa using chk_spec _ _ ok5)
-  have r6 := join r5 (by simpa using chk_spec _ _ ok6)
-  have r7 := join r6 (by simpa using chk_spec _ _ ok7)
-  have r8 := join r7 (by simpa using chk_spec _ _ ok8)
-  have r9 := join r8 (by simpa using chk_spec _ _ ok9)
-  simpa using r9
+theorem grid (b : ℕ) (hb : b < 10) :
+    every (fun i => every (fun j => findJ (100001 + 2 * (250*(20*b+i)+j)) 0 80) 250) 20 =
+      true := by
+  interval_cases b <;> decide +kernel
 
 end OMA.A34693H2
 
+open OMA.A34693H2 in
 theorem OMA.solution : OMA.R_OeisA34693_exists_k_stronger_R1_H2_R1.H2 := by
-  intro m hodd h1 h2
-  obtain ⟨t, rfl⟩ := hodd
-  have := OMA.A34693H2.allP (t - 50000) (by omega)
-  rwa [show 100001 + 2 * (t - 50000) = 2 * t + 1 by omega] at this
+  rintro m ⟨t,rfl⟩ h₁ h₂
+  let k := t - 50000
+  have chunk := grid (k / 250 / 20) (by omega)
+  have row := holds chunk (Nat.mod_lt (k / 250) (by decide : 0 < 20))
+  have col := holds row (Nat.mod_lt k (by decide : 0 < 250))
+  have ok := findJ_spec _ _ _ col
+  rwa [Nat.div_add_mod, Nat.div_add_mod, show 100001 + 2*k = 2*t+1 by omega] at ok
